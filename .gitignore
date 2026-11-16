@@ -1,0 +1,9 @@
+__pycache__/
+*.py[cod]
+
+# Local runtime data, credentials, model, database and logs
+data/*
+!data/.gitkeep
+
+# Generated Mosquitto config can contain machine-specific plugin paths
+mosquitto/mosquitto.conf

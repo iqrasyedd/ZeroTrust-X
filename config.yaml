@@ -1,0 +1,87 @@
+# ZeroTrust-X configuration file (SRS FR-27, NFR-09, Appendix A.1)
+# Change values here - no code change is needed. Restart the pipeline after editing.
+
+parameters:
+  T1: 70                  # score below this -> Trusted becomes Restricted
+  T2: 40                  # score below this -> Quarantined  (T2 must be smaller than T1)
+  ANOMALY_THRESHOLD: 0.65 # anomaly score above this -> message is anomalous (SRS default 0.6; tuned, see README)
+  PENALTY_BASE: 20        # score decrease = PENALTY_BASE x anomaly score
+  RECOVERY_STEP: 1        # score increase per normal message
+  QUARANTINE_TIME: 60     # seconds in Quarantined before Probation
+  PROBATION_TIME: 120     # seconds of clean behaviour in Probation before Trusted
+  REFRESH_INTERVAL: 2     # dashboard refresh (seconds)
+  MAX_MSG_RATE: 200       # max simulator publish rate per device (messages/second)
+
+broker:
+  host: 127.0.0.1
+  port: 1883
+  qos: 1
+  admin_user: admin        # Dynamic Security administrator (password in data/secrets.json)
+  gateway_user: gateway    # the pipeline's own MQTT user
+  log_file: data/mosquitto.log
+  acl_grace_seconds: 1.0   # ignore "blocked" events seen this long after an ACL change (they belong to the old ACL)
+  acl_timeout_seconds: 5   # NFR-02: ACL must be applied within 5 s
+
+database:
+  path: data/zerotrustx.db
+
+detector:
+  model_path: data/isolation_forest.joblib
+  n_estimators: 100
+  max_samples: 4096
+  training_samples: 5000
+  random_state: 42
+
+logging:
+  log_score_increases: false   # true = also log every +RECOVERY_STEP (1 row per message)
+
+validation:                   # physical limits only; anomalies are found by Isolation Forest
+  sensor_min: -1000
+  sensor_max: 1000
+  rate_min: 0
+  rate_max: 1000
+  size_min: 1
+  size_max: 100000
+  max_raw_bytes: 200000
+
+simulator:
+  max_devices: 10
+  device_type: temperature_sensor
+  attacker_fraction: 0.3        # share of devices that misbehave in an attack scenario
+  attack_probability: 0.8       # chance that an attacker's message is abnormal
+  flood_rate: 30                # messages/second during a flooding attack (capped by MAX_MSG_RATE)
+  unauthorized_interval: 2.0    # seconds between forbidden publish/subscribe attempts
+  recovery_attack_seconds: 20   # "recovery" scenario: attack this long, then behave normally
+  recovery_attack_mode: spike
+  normal:
+    sensor_mean: 22.0
+    sensor_std: 1.0
+    rate_mean: 1.0
+    rate_std: 0.05
+    spike_min: 15.0
+    spike_max: 40.0
+    tamper_value_min: 200.0
+    tamper_value_max: 900.0
+    tamper_pad_min: 2000
+    tamper_pad_max: 8000
+
+# Table 11 of the SRS. {device_id} is replaced by the device's own ID.
+acl_profiles:
+  Full:
+    publish:   ["zerotrustx/devices/{device_id}/telemetry"]
+    subscribe: ["zerotrustx/devices/{device_id}/command", "zerotrustx/broadcast"]
+  Restricted:
+    publish:   ["zerotrustx/devices/{device_id}/telemetry"]
+    subscribe: ["zerotrustx/devices/{device_id}/command"]
+  Minimal:
+    publish:   ["zerotrustx/devices/{device_id}/telemetry"]
+    subscribe: []
+  Deny-all:
+    publish:   []
+    subscribe: []
+
+state_profiles:
+  Trusted: Full
+  Restricted: Restricted
+  Probation: Minimal
+  Quarantined: Deny-all
